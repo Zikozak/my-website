@@ -1,0 +1,698 @@
+import { useState, useEffect } from "react";
+
+const COMMISSION_RATE = 0.20;
+
+const COIFFEURS_DATA = [
+  { id: 1, name: "Ustaz Khalid", specialty: "Fade & Design", rating: 4.9, reviews: 312, price: 60, avatar: "👨‍🦱", location: "Casablanca, Maarif", horaires: { debut: 9, fin: 19 }, couleur: "#C9A84C", password: "khalid123" },
+  { id: 2, name: "Maalem Hassan", specialty: "Classique & Barbe", rating: 4.7, reviews: 198, price: 45, avatar: "🧔", location: "Casablanca, Hay Hassani", horaires: { debut: 8, fin: 18 }, couleur: "#3B82F6", password: "hassan123" },
+  { id: 3, name: "Amine Style", specialty: "Moderne & Coloration", rating: 4.8, reviews: 254, price: 80, avatar: "💈", location: "Casablanca, Ain Diab", horaires: { debut: 10, fin: 20 }, couleur: "#10B981", password: "amine123" },
+];
+
+const SERVICES = [
+  { id: "coupe", label: "Coupe", prix: 0 },
+  { id: "barbe", label: "+ Barbe", prix: 20 },
+  { id: "lavage", label: "+ Lavage", prix: 15 },
+  { id: "coloration", label: "+ Coloration", prix: 40 },
+];
+
+const INIT_RESERVED = {
+  1: ["09:00", "09:30", "11:00", "14:00", "15:30"],
+  2: ["08:00", "10:00", "10:30", "13:00"],
+  3: ["10:00", "11:30", "14:30", "17:00"],
+};
+
+const INIT_TRANSACTIONS = [
+  { id: 1, coiffeurId: 1, client: "Karim M.", montant: 80, commission: 16, net: 64, heure: "09:00", service: "Coupe + Barbe", date: "Aujourd'hui" },
+  { id: 2, coiffeurId: 2, client: "Youssef A.", montant: 60, commission: 12, net: 48, heure: "10:00", service: "Coupe", date: "Aujourd'hui" },
+  { id: 3, coiffeurId: 3, client: "Omar B.", montant: 120, commission: 24, net: 96, heure: "11:30", service: "Coupe + Coloration", date: "Aujourd'hui" },
+  { id: 4, coiffeurId: 1, client: "Mehdi K.", montant: 75, commission: 15, net: 60, heure: "14:00", service: "Coupe + Lavage", date: "Hier" },
+  { id: 5, coiffeurId: 2, client: "Anas R.", montant: 45, commission: 9, net: 36, heure: "15:00", service: "Coupe", date: "Hier" },
+];
+
+// ARRIVAL STATUS: null | "client_arrived" | "coiffeur_confirmed"
+// arrivals = { [rdvId]: { status, clientName, coiffeurId, slot, service } }
+
+function generateSlots(debut, fin, reserved = []) {
+  const slots = [];
+  for (let h = debut; h < fin; h++) {
+    for (let m = 0; m < 60; m += 30) {
+      const label = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+      slots.push({ time: label, reserved: reserved.includes(label) });
+    }
+  }
+  return slots;
+}
+
+const today = new Date().toLocaleDateString("fr-MA", { weekday: "long", day: "numeric", month: "long" });
+
+const css = {
+  app: { fontFamily: "'Segoe UI', system-ui, sans-serif", background: "#080810", minHeight: "100vh", color: "#F0EDE8", maxWidth: 430, margin: "0 auto" },
+  card: (border = "#1E1E2E", bg = "#111118") => ({ background: bg, borderRadius: 20, border: `1px solid ${border}`, padding: 16 }),
+  btn: (bg, color = "#000") => ({ width: "100%", padding: "17px 0", borderRadius: 18, border: "none", background: bg, color, fontWeight: 900, fontSize: 16, cursor: "pointer" }),
+  inp: { width: "100%", background: "#1A1A24", border: "1px solid #2A2A38", borderRadius: 14, padding: "14px 16px", color: "#F0EDE8", fontSize: 15, outline: "none", boxSizing: "border-box" },
+  lbl: { fontSize: 11, color: "#555", fontWeight: 700, letterSpacing: 1, marginBottom: 6, display: "block" },
+  tag: (c) => ({ background: `${c}20`, border: `1px solid ${c}44`, color: c, borderRadius: 10, padding: "3px 10px", fontSize: 11, fontWeight: 700 }),
+};
+
+// ── PULSE ANIMATION ──────────────────────────────────────
+const pulseStyle = `
+@keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.7;transform:scale(1.05)} }
+@keyframes slideUp { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
+@keyframes ping { 0%{transform:scale(1);opacity:1} 75%,100%{transform:scale(2);opacity:0} }
+`;
+
+// ══════════════════════════════════════════════════════════
+//  LANDING
+// ══════════════════════════════════════════════════════════
+function Landing({ onSelect }) {
+  return (
+    <div style={{ ...css.app, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100vh", padding: 28 }}>
+      <style>{pulseStyle}</style>
+      <div style={{ textAlign: "center", marginBottom: 48 }}>
+        <div style={{ fontSize: 64, marginBottom: 10 }}>✂️</div>
+        <h1 style={{ margin: 0, fontSize: 36, fontWeight: 900, letterSpacing: -1 }}>Barber<span style={{ color: "#C9A84C" }}>Dial</span></h1>
+        <p style={{ color: "#444", margin: "8px 0 0", fontSize: 13 }}>La plateforme des coiffeurs au Maroc 🇲🇦</p>
+      </div>
+      <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 14 }}>
+        {[
+          { label: "👤  Espace Client", sub: "Réserver & signaler mon arrivée", key: "client", color: "#C9A84C" },
+          { label: "✂️  Espace Coiffeur", sub: "Gérer mon agenda & confirmer les arrivées", key: "coiffeur", color: "#3B82F6" },
+          { label: "👑  Espace Propriétaire", sub: "Dashboard commissions & statistiques", key: "admin", color: "#A855F7" },
+        ].map(b => (
+          <button key={b.key} onClick={() => onSelect(b.key)} style={{ background: "#111118", border: `1px solid ${b.color}33`, borderRadius: 22, padding: "20px 22px", cursor: "pointer", textAlign: "left", color: "#F0EDE8" }}
+            onMouseOver={e => e.currentTarget.style.borderColor = `${b.color}88`}
+            onMouseOut={e => e.currentTarget.style.borderColor = `${b.color}33`}>
+            <div style={{ fontWeight: 800, fontSize: 17, marginBottom: 3 }}>{b.label}</div>
+            <div style={{ color: "#555", fontSize: 13 }}>{b.sub}</div>
+          </button>
+        ))}
+      </div>
+      <div style={{ marginTop: 40, background: "#A855F714", border: "1px solid #A855F733", borderRadius: 14, padding: "10px 16px", width: "100%", boxSizing: "border-box" }}>
+        <div style={{ fontSize: 12, color: "#A855F7", fontWeight: 700, textAlign: "center" }}>💼 Commission plateforme : <span style={{ fontSize: 16 }}>20%</span> automatique</div>
+      </div>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════
+//  CLIENT LOGIN
+// ══════════════════════════════════════════════════════════
+function ClientLogin({ onLogin, onBack }) {
+  const [name, setName] = useState(""); const [phone, setPhone] = useState("");
+  const ok = name.trim() && phone.trim();
+  return (
+    <div style={{ ...css.app, padding: 28, display: "flex", flexDirection: "column", justifyContent: "center", minHeight: "100vh" }}>
+      <style>{pulseStyle}</style>
+      <button onClick={onBack} style={{ background: "none", border: "none", color: "#C9A84C", fontSize: 22, cursor: "pointer", alignSelf: "flex-start", marginBottom: 32 }}>←</button>
+      <div style={{ fontSize: 52, marginBottom: 14 }}>👤</div>
+      <h2 style={{ margin: "0 0 6px", fontWeight: 900, fontSize: 28 }}>Espace <span style={{ color: "#C9A84C" }}>Client</span></h2>
+      <p style={{ color: "#555", margin: "0 0 36px", fontSize: 14 }}>Connecte-toi pour prendre un rendez-vous</p>
+      <label style={css.lbl}>PRÉNOM</label>
+      <input style={{ ...css.inp, marginBottom: 16 }} placeholder="ex: Karim" value={name} onChange={e => setName(e.target.value)} />
+      <label style={css.lbl}>TÉLÉPHONE</label>
+      <input style={{ ...css.inp, marginBottom: 32 }} placeholder="06XXXXXXXX" value={phone} onChange={e => setPhone(e.target.value)} />
+      <button style={css.btn(ok ? "linear-gradient(135deg,#C9A84C,#b8923e)" : "#1A1A24", ok ? "#000" : "#444")} disabled={!ok} onClick={() => onLogin(name.trim())}>Entrer →</button>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════
+//  COIFFEUR LOGIN
+// ══════════════════════════════════════════════════════════
+function CoiffeurLogin({ onLogin, onBack }) {
+  const [selected, setSelected] = useState(null); const [pass, setPass] = useState(""); const [error, setError] = useState("");
+  const tryLogin = () => { if (selected && pass === selected.password) onLogin(selected); else setError("Mot de passe incorrect !"); };
+  return (
+    <div style={{ ...css.app, padding: 28, minHeight: "100vh" }}>
+      <style>{pulseStyle}</style>
+      <button onClick={onBack} style={{ background: "none", border: "none", color: "#3B82F6", fontSize: 22, cursor: "pointer", marginTop: 20, marginBottom: 28 }}>←</button>
+      <div style={{ fontSize: 52, marginBottom: 14 }}>✂️</div>
+      <h2 style={{ margin: "0 0 6px", fontWeight: 900, fontSize: 28 }}>Espace <span style={{ color: "#3B82F6" }}>Coiffeur</span></h2>
+      <p style={{ color: "#555", margin: "0 0 24px", fontSize: 14 }}>Choisis ton compte</p>
+      {COIFFEURS_DATA.map(c => (
+        <div key={c.id} onClick={() => { setSelected(c); setPass(""); setError(""); }} style={{ ...css.card(selected?.id === c.id ? c.couleur : "#1E1E2E"), marginBottom: 10, cursor: "pointer", display: "flex", gap: 12, alignItems: "center" }}>
+          <span style={{ fontSize: 28 }}>{c.avatar}</span>
+          <div style={{ flex: 1 }}><div style={{ fontWeight: 800 }}>{c.name}</div><div style={{ color: "#555", fontSize: 12 }}>{c.specialty}</div></div>
+          {selected?.id === c.id && <span style={{ color: c.couleur, fontSize: 20 }}>✓</span>}
+        </div>
+      ))}
+      {selected && (
+        <div style={{ marginTop: 20 }}>
+          <label style={css.lbl}>MOT DE PASSE</label>
+          <input type="password" style={{ ...css.inp, marginBottom: 8 }} placeholder="••••••••" value={pass} onChange={e => { setPass(e.target.value); setError(""); }} onKeyDown={e => e.key === "Enter" && tryLogin()} />
+          {error && <div style={{ color: "#EF4444", fontSize: 13, marginBottom: 10 }}>{error}</div>}
+          <div style={{ height: 14 }} />
+          <button style={css.btn(`linear-gradient(135deg,${selected.couleur},${selected.couleur}CC)`)} onClick={tryLogin}>Se connecter →</button>
+          <p style={{ color: "#333", fontSize: 11, textAlign: "center", marginTop: 10 }}>Demo: <span style={{ color: "#555" }}>{selected.name.split(" ").pop().toLowerCase()}123</span></p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════
+//  ADMIN LOGIN
+// ══════════════════════════════════════════════════════════
+function AdminLogin({ onLogin, onBack }) {
+  const [pass, setPass] = useState(""); const [error, setError] = useState("");
+  const tryLogin = () => { if (pass === "admin2025") onLogin(); else setError("Mot de passe incorrect !"); };
+  return (
+    <div style={{ ...css.app, padding: 28, display: "flex", flexDirection: "column", justifyContent: "center", minHeight: "100vh" }}>
+      <style>{pulseStyle}</style>
+      <button onClick={onBack} style={{ background: "none", border: "none", color: "#A855F7", fontSize: 22, cursor: "pointer", alignSelf: "flex-start", marginBottom: 32 }}>←</button>
+      <div style={{ fontSize: 52, marginBottom: 14 }}>👑</div>
+      <h2 style={{ margin: "0 0 6px", fontWeight: 900, fontSize: 28 }}>Espace <span style={{ color: "#A855F7" }}>Propriétaire</span></h2>
+      <p style={{ color: "#555", margin: "0 0 36px", fontSize: 14 }}>Accès réservé au propriétaire</p>
+      <label style={css.lbl}>MOT DE PASSE ADMIN</label>
+      <input type="password" style={{ ...css.inp, marginBottom: 8 }} placeholder="••••••••" value={pass} onChange={e => { setPass(e.target.value); setError(""); }} onKeyDown={e => e.key === "Enter" && tryLogin()} />
+      {error && <div style={{ color: "#EF4444", fontSize: 13, marginBottom: 10 }}>{error}</div>}
+      <div style={{ height: 14 }} />
+      <button style={css.btn("linear-gradient(135deg,#A855F7,#7C3AED)", "#FFF")} onClick={tryLogin}>Accéder →</button>
+      <p style={{ color: "#333", fontSize: 11, textAlign: "center", marginTop: 10 }}>Demo: <span style={{ color: "#555" }}>admin2025</span></p>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════
+//  ARRIVAL NOTIFICATION BANNER (for coiffeur)
+// ══════════════════════════════════════════════════════════
+function ArrivalBanner({ arrival, coiffeur, onConfirm, onDismiss }) {
+  return (
+    <div style={{ position: "fixed", top: 0, left: "50%", transform: "translateX(-50%)", width: "100%", maxWidth: 430, zIndex: 999, padding: "0 0 0 0", animation: "slideUp 0.4s ease" }}>
+      <div style={{ background: "linear-gradient(135deg,#F59E0B,#D97706)", padding: "18px 20px", boxShadow: "0 8px 40px #F59E0B55" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+          <div style={{ position: "relative" }}>
+            <div style={{ width: 48, height: 48, borderRadius: 16, background: "#FFF3", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24 }}>📍</div>
+            <div style={{ position: "absolute", top: -4, right: -4, width: 14, height: 14, borderRadius: "50%", background: "#EF4444", border: "2px solid #D97706", animation: "pulse 1s infinite" }} />
+          </div>
+          <div>
+            <div style={{ fontWeight: 900, fontSize: 16, color: "#000" }}>Client arrivé !</div>
+            <div style={{ fontSize: 13, color: "#78350F" }}><b>{arrival.clientName}</b> est devant ton salon · {arrival.slot}</div>
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 10 }}>
+          <button onClick={onConfirm} style={{ flex: 1, padding: "12px 0", borderRadius: 14, border: "none", background: "#000", color: "#F59E0B", fontWeight: 900, fontSize: 14, cursor: "pointer" }}>
+            ✅ Confirmer l'arrivée
+          </button>
+          <button onClick={onDismiss} style={{ padding: "12px 16px", borderRadius: 14, border: "none", background: "#0003", color: "#78350F", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
+            ✕
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════
+//  CLIENT ARRIVAL STATUS CARD
+// ══════════════════════════════════════════════════════════
+function ArrivalStatusCard({ rdv, arrivalStatus, onSignalArrival }) {
+  if (!rdv) return null;
+
+  const status = arrivalStatus[rdv.id];
+
+  return (
+    <div style={{ animation: "slideUp 0.3s ease" }}>
+      {/* No arrival yet */}
+      {!status && (
+        <div style={{ ...css.card("#C9A84C55", "#C9A84C0D"), marginBottom: 16 }}>
+          <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 14 }}>
+            <span style={{ fontSize: 36 }}>{rdv.coiffeur.avatar}</span>
+            <div>
+              <div style={{ fontWeight: 800, fontSize: 16 }}>{rdv.coiffeur.name}</div>
+              <div style={{ color: "#C9A84C", fontWeight: 900, fontSize: 22 }}>{rdv.slot}</div>
+              <div style={{ color: "#555", fontSize: 12 }}>{rdv.prix} MAD payé ✅</div>
+            </div>
+          </div>
+          <button onClick={onSignalArrival} style={{
+            ...css.btn("linear-gradient(135deg,#C9A84C,#b8923e)"),
+            display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
+          }}>
+            <span style={{ fontSize: 20 }}>📍</span> Je suis arrivé !
+          </button>
+        </div>
+      )}
+
+      {/* Client signaled, waiting for coiffeur */}
+      {status?.status === "client_arrived" && (
+        <div style={{ ...css.card("#F59E0B66", "#F59E0B0D"), marginBottom: 16 }}>
+          <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 14 }}>
+            <div style={{ position: "relative" }}>
+              <span style={{ fontSize: 36 }}>{rdv.coiffeur.avatar}</span>
+              <div style={{ position: "absolute", top: -4, right: -4, width: 14, height: 14, borderRadius: "50%", background: "#F59E0B", border: "2px solid #080810", animation: "pulse 1s infinite" }} />
+            </div>
+            <div>
+              <div style={{ fontWeight: 800, fontSize: 16 }}>{rdv.coiffeur.name}</div>
+              <div style={{ color: "#F59E0B", fontWeight: 900, fontSize: 20 }}>En attente de confirmation...</div>
+            </div>
+          </div>
+          <div style={{ background: "#F59E0B22", borderRadius: 14, padding: 12, textAlign: "center" }}>
+            <div style={{ fontSize: 28, marginBottom: 4 }}>⏳</div>
+            <div style={{ color: "#F59E0B", fontWeight: 700, fontSize: 14 }}>Signal envoyé à {rdv.coiffeur.name}</div>
+            <div style={{ color: "#666", fontSize: 12, marginTop: 4 }}>En attente qu'il confirme ton arrivée...</div>
+          </div>
+        </div>
+      )}
+
+      {/* Coiffeur confirmed */}
+      {status?.status === "coiffeur_confirmed" && (
+        <div style={{ ...css.card("#10B98166", "#10B9810D"), marginBottom: 16, animation: "slideUp 0.4s ease" }}>
+          <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 14 }}>
+            <span style={{ fontSize: 36 }}>{rdv.coiffeur.avatar}</span>
+            <div>
+              <div style={{ fontWeight: 800, fontSize: 16 }}>{rdv.coiffeur.name}</div>
+              <div style={{ color: "#10B981", fontWeight: 900, fontSize: 18 }}>Arrivée confirmée ! 🎉</div>
+            </div>
+          </div>
+          <div style={{ background: "#10B98122", borderRadius: 14, padding: 16, textAlign: "center" }}>
+            <div style={{ fontSize: 40, marginBottom: 8 }}>💈</div>
+            <div style={{ color: "#10B981", fontWeight: 900, fontSize: 16 }}>{rdv.coiffeur.name} t'attend !</div>
+            <div style={{ color: "#555", fontSize: 13, marginTop: 4 }}>Entre dans le salon, c'est ton tour bientôt</div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════
+//  CLIENT APP
+// ══════════════════════════════════════════════════════════
+function ClientApp({ clientName, onLogout, reservedSlots, setReservedSlots, setTransactions, arrivalStatus, setArrivalStatus }) {
+  const [screen, setScreen] = useState("home");
+  const [selCoiffeur, setSelCoiffeur] = useState(null);
+  const [selSlot, setSelSlot] = useState(null);
+  const [selServices, setSelServices] = useState(["coupe"]);
+  const [myRdv, setMyRdv] = useState(null);
+
+  const totalPrix = (selCoiffeur?.price || 0) + selServices.reduce((a, s) => a + (SERVICES.find(x => x.id === s)?.prix || 0), 0);
+  const commission = Math.round(totalPrix * COMMISSION_RATE);
+  const netCoiffeur = totalPrix - commission;
+
+  const toggleSvc = (id) => { if (id === "coupe") return; setSelServices(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id]); };
+
+  const confirmBooking = () => {
+    const rdvId = Date.now();
+    const rdv = { id: rdvId, coiffeur: selCoiffeur, slot: selSlot, services: selServices, prix: totalPrix, commission, netCoiffeur };
+    setMyRdv(rdv);
+    setReservedSlots(p => ({ ...p, [selCoiffeur.id]: [...(p[selCoiffeur.id] || []), selSlot] }));
+    setTransactions(p => [{ id: rdvId, coiffeurId: selCoiffeur.id, client: clientName, montant: totalPrix, commission, net: netCoiffeur, heure: selSlot, service: selServices.map(s => SERVICES.find(x => x.id === s)?.label).join(" + "), date: "Aujourd'hui" }, ...p]);
+    setScreen("confirm");
+  };
+
+  const signalArrival = () => {
+    if (!myRdv) return;
+    setArrivalStatus(p => ({ ...p, [myRdv.id]: { status: "client_arrived", clientName, coiffeurId: myRdv.coiffeur.id, slot: myRdv.slot, service: myRdv.services.map(s => SERVICES.find(x => x.id === s)?.label).join(" + "), rdvId: myRdv.id } }));
+  };
+
+  const goBack = () => { const map = { profile: "home", booking: "profile", payment: "booking" }; setScreen(map[screen] || "home"); };
+  const myArrivalStatus = myRdv ? arrivalStatus[myRdv.id] : null;
+
+  return (
+    <div style={css.app}>
+      <style>{pulseStyle}</style>
+      <div style={{ padding: "18px 20px 0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        {screen !== "home" ? <button onClick={goBack} style={{ background: "none", border: "none", color: "#C9A84C", fontSize: 22, cursor: "pointer" }}>←</button>
+          : <div style={{ fontWeight: 900, fontSize: 20 }}>✂ Barber<span style={{ color: "#C9A84C" }}>Dial</span></div>}
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ fontSize: 12, color: "#666" }}>👤 <b style={{ color: "#CCC" }}>{clientName}</b></span>
+          <button onClick={onLogout} style={{ background: "#1A1A24", border: "none", borderRadius: 10, padding: "5px 10px", color: "#666", cursor: "pointer", fontSize: 11 }}>↩</button>
+        </div>
+      </div>
+
+      {/* HOME */}
+      {screen === "home" && (
+        <div style={{ padding: 20 }}>
+          <p style={{ color: "#555", margin: "4px 0 2px", fontSize: 12 }}>📅 {today}</p>
+          <h2 style={{ margin: "0 0 20px", fontSize: 24, fontWeight: 900 }}>Wen bghiti t9sa3 <span style={{ color: "#C9A84C" }}>lyum?</span></h2>
+
+          {/* ARRIVAL STATUS CARD — shown on home too */}
+          {myRdv && (
+            <ArrivalStatusCard rdv={myRdv} arrivalStatus={arrivalStatus} onSignalArrival={signalArrival} />
+          )}
+
+          {!myRdv && <div style={{ fontSize: 11, color: "#555", fontWeight: 700, letterSpacing: 1, marginBottom: 12 }}>LES COIFFEURS</div>}
+          {myRdv && <div style={{ fontSize: 11, color: "#555", fontWeight: 700, letterSpacing: 1, marginBottom: 12, marginTop: 4 }}>AUTRES COIFFEURS</div>}
+
+          {COIFFEURS_DATA.map(c => {
+            const slots = generateSlots(c.horaires.debut, c.horaires.fin, reservedSlots[c.id] || []);
+            const freeSlots = slots.filter(s => !s.reserved);
+            return (
+              <div key={c.id} onClick={() => { setSelCoiffeur(c); setSelSlot(null); setSelServices(["coupe"]); setScreen("profile"); }}
+                style={{ ...css.card(), marginBottom: 14, cursor: "pointer" }}
+                onMouseOver={e => e.currentTarget.style.borderColor = `${c.couleur}66`}
+                onMouseOut={e => e.currentTarget.style.borderColor = "#1E1E2E"}>
+                <div style={{ display: "flex", gap: 12 }}>
+                  <div style={{ width: 54, height: 54, borderRadius: 16, background: `${c.couleur}22`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26, border: `2px solid ${c.couleur}44`, flexShrink: 0 }}>{c.avatar}</div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <div><div style={{ fontWeight: 800, fontSize: 15 }}>{c.name}</div><div style={{ color: "#555", fontSize: 12 }}>{c.specialty}</div></div>
+                      <div style={{ textAlign: "right" }}><div style={{ color: c.couleur, fontWeight: 900, fontSize: 17 }}>{c.price} MAD</div><div style={{ color: "#333", fontSize: 10 }}>base</div></div>
+                    </div>
+                    <div style={{ display: "flex", gap: 8, marginTop: 8, alignItems: "center" }}>
+                      <span style={css.tag("#F59E0B")}>⭐ {c.rating}</span>
+                      <span style={css.tag("#666")}>📍 {c.location.split(",")[1]?.trim()}</span>
+                      <span style={{ marginLeft: "auto", fontSize: 11, color: freeSlots.length > 0 ? "#10B981" : "#EF4444", fontWeight: 700 }}>{freeSlots.length > 0 ? `${freeSlots.length} libres` : "Complet"}</span>
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 6, marginTop: 12, flexWrap: "wrap" }}>
+                  {freeSlots.slice(0, 4).map(s => <span key={s.time} style={css.tag(c.couleur)}>{s.time}</span>)}
+                  {freeSlots.length > 4 && <span style={{ fontSize: 11, color: "#444", padding: "3px 0" }}>+{freeSlots.length - 4}</span>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* PROFILE */}
+      {screen === "profile" && selCoiffeur && (
+        <div style={{ padding: 20 }}>
+          <div style={{ textAlign: "center", marginBottom: 24 }}>
+            <div style={{ width: 86, height: 86, borderRadius: 26, background: `${selCoiffeur.couleur}22`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 44, margin: "0 auto 12px", border: `3px solid ${selCoiffeur.couleur}66` }}>{selCoiffeur.avatar}</div>
+            <h2 style={{ margin: "0 0 4px", fontWeight: 900, fontSize: 22 }}>{selCoiffeur.name}</h2>
+            <p style={{ margin: "0 0 10px", color: "#555", fontSize: 13 }}>{selCoiffeur.specialty}</p>
+            <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+              <span style={css.tag("#F59E0B")}>⭐ {selCoiffeur.rating} ({selCoiffeur.reviews})</span>
+              <span style={css.tag("#666")}>📍 {selCoiffeur.location}</span>
+            </div>
+          </div>
+          <div style={{ ...css.card(), marginBottom: 12 }}>
+            <div style={css.lbl}>TARIFS</div>
+            {SERVICES.map(s => (<div key={s.id} style={{ display: "flex", justifyContent: "space-between", padding: "7px 0", borderBottom: "1px solid #1A1A24" }}><span style={{ color: "#CCC", fontSize: 14 }}>{s.label}</span><span style={{ color: selCoiffeur.couleur, fontWeight: 700 }}>{s.id === "coupe" ? selCoiffeur.price : `+${s.prix}`} MAD</span></div>))}
+          </div>
+          <div style={{ ...css.card(), marginBottom: 22 }}>
+            <div style={css.lbl}>HORAIRES</div>
+            <div style={{ fontWeight: 900, fontSize: 18 }}>{selCoiffeur.horaires.debut}:00 → {selCoiffeur.horaires.fin}:00</div>
+          </div>
+          <button style={css.btn(`linear-gradient(135deg,${selCoiffeur.couleur},${selCoiffeur.couleur}BB)`)} onClick={() => setScreen("booking")}>Réserver un créneau →</button>
+        </div>
+      )}
+
+      {/* BOOKING */}
+      {screen === "booking" && selCoiffeur && (
+        <div style={{ padding: 20 }}>
+          <h2 style={{ margin: "0 0 4px", fontWeight: 900 }}>Choisir l'heure</h2>
+          <p style={{ color: "#555", margin: "0 0 22px", fontSize: 13 }}>{selCoiffeur.name} · {today}</p>
+          <div style={{ marginBottom: 20 }}>
+            <div style={css.lbl}>SERVICES</div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {SERVICES.map(s => (<button key={s.id} onClick={() => toggleSvc(s.id)} style={{ padding: "8px 13px", borderRadius: 12, border: "none", cursor: s.id === "coupe" ? "default" : "pointer", background: selServices.includes(s.id) ? selCoiffeur.couleur : "#1A1A24", color: selServices.includes(s.id) ? "#000" : "#666", fontWeight: 700, fontSize: 12 }}>{s.label} {s.id === "coupe" ? selCoiffeur.price : `+${s.prix}`} MAD</button>))}
+            </div>
+          </div>
+          <div style={css.lbl}>CRÉNEAUX</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8, marginBottom: 22 }}>
+            {generateSlots(selCoiffeur.horaires.debut, selCoiffeur.horaires.fin, reservedSlots[selCoiffeur.id] || []).map(s => (
+              <button key={s.time} disabled={s.reserved} onClick={() => setSelSlot(s.time)} style={{ padding: "10px 4px", borderRadius: 12, border: "none", cursor: s.reserved ? "not-allowed" : "pointer", background: s.reserved ? "#0C0C14" : selSlot === s.time ? selCoiffeur.couleur : "#1A1A24", color: s.reserved ? "#222" : selSlot === s.time ? "#000" : "#CCC", fontWeight: 700, fontSize: 12, textDecoration: s.reserved ? "line-through" : "none" }}>{s.time}</button>
+            ))}
+          </div>
+          {selSlot && (<div style={{ background: `${selCoiffeur.couleur}18`, border: `1px solid ${selCoiffeur.couleur}44`, borderRadius: 16, padding: 14, marginBottom: 16, display: "flex", justifyContent: "space-between", alignItems: "center" }}><div><div style={{ fontSize: 11, color: "#888" }}>Créneau</div><div style={{ fontWeight: 900, fontSize: 24, color: selCoiffeur.couleur }}>{selSlot}</div></div><div style={{ textAlign: "right" }}><div style={{ fontSize: 11, color: "#888" }}>Total</div><div style={{ fontWeight: 900, fontSize: 22 }}>{totalPrix} MAD</div></div></div>)}
+          <button disabled={!selSlot} onClick={() => setScreen("payment")} style={css.btn(selSlot ? `linear-gradient(135deg,${selCoiffeur.couleur},${selCoiffeur.couleur}BB)` : "#1A1A24", selSlot ? "#000" : "#444")}>{selSlot ? "Passer au paiement →" : "Choisissez un créneau"}</button>
+        </div>
+      )}
+
+      {/* PAYMENT */}
+      {screen === "payment" && selCoiffeur && (
+        <div style={{ padding: 20 }}>
+          <h2 style={{ margin: "0 0 4px", fontWeight: 900 }}>Paiement</h2>
+          <p style={{ color: "#555", margin: "0 0 20px", fontSize: 13 }}>Créneau bloqué après confirmation 🔒</p>
+          <div style={{ ...css.card(), marginBottom: 14 }}>
+            <div style={css.lbl}>RÉCAPITULATIF</div>
+            <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 14 }}><span style={{ fontSize: 34 }}>{selCoiffeur.avatar}</span><div><div style={{ fontWeight: 800 }}>{selCoiffeur.name}</div><div style={{ color: selCoiffeur.couleur, fontWeight: 900, fontSize: 18 }}>{selSlot}</div></div></div>
+            {selServices.map(id => { const s = SERVICES.find(x => x.id === id); return (<div key={id} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderTop: "1px solid #1A1A24" }}><span style={{ color: "#CCC", fontSize: 13 }}>{s.label}</span><span style={{ fontWeight: 700 }}>{id === "coupe" ? selCoiffeur.price : s.prix} MAD</span></div>); })}
+            <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 0 2px", marginTop: 4 }}><span style={{ fontWeight: 900 }}>TOTAL</span><span style={{ fontWeight: 900, fontSize: 20, color: selCoiffeur.couleur }}>{totalPrix} MAD</span></div>
+          </div>
+          <div style={{ background: "#A855F712", border: "1px solid #A855F733", borderRadius: 16, padding: 14, marginBottom: 14 }}>
+            <div style={{ fontSize: 11, color: "#A855F7", fontWeight: 700, marginBottom: 8 }}>💼 RÉPARTITION AUTOMATIQUE</div>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}><span style={{ color: "#888" }}>Commission BarberDial (20%)</span><span style={{ color: "#A855F7", fontWeight: 700 }}>− {commission} MAD</span></div>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}><span style={{ color: "#888" }}>Reçu par {selCoiffeur.name}</span><span style={{ color: "#10B981", fontWeight: 700 }}>{netCoiffeur} MAD</span></div>
+          </div>
+          {["💳 Carte Bancaire (CMI)", "📱 Wafacash Mobile", "💵 Cash à l'arrivée"].map((m, i) => (
+            <div key={i} style={{ ...css.card(i === 0 ? `${selCoiffeur.couleur}66` : "#1E1E2E"), marginBottom: 10, cursor: "pointer", background: i === 0 ? `${selCoiffeur.couleur}18` : "#111118", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ fontSize: 14 }}>{m}</span>{i === 0 && <span style={{ color: selCoiffeur.couleur, fontSize: 18 }}>✓</span>}
+            </div>
+          ))}
+          <button style={{ ...css.btn(`linear-gradient(135deg,${selCoiffeur.couleur},${selCoiffeur.couleur}BB)`), marginTop: 10 }} onClick={confirmBooking}>Confirmer & Payer {totalPrix} MAD 🔒</button>
+        </div>
+      )}
+
+      {/* CONFIRM */}
+      {screen === "confirm" && myRdv && (
+        <div style={{ padding: 20, textAlign: "center" }}>
+          <div style={{ marginTop: 24, marginBottom: 24 }}>
+            <div style={{ width: 94, height: 94, borderRadius: 30, background: "#10B98118", border: "3px solid #10B981", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 46, margin: "0 auto 16px" }}>✅</div>
+            <h2 style={{ fontWeight: 900, fontSize: 26, margin: "0 0 6px" }}>RDV Confirmé!</h2>
+            <p style={{ color: "#555", margin: 0 }}>Ton créneau est bloqué 🔒</p>
+          </div>
+
+          {/* ARRIVAL STATUS INLINE IN CONFIRM */}
+          <ArrivalStatusCard rdv={myRdv} arrivalStatus={arrivalStatus} onSignalArrival={signalArrival} />
+
+          <div style={{ ...css.card(), marginBottom: 14, textAlign: "left", borderColor: `${myRdv.coiffeur.couleur}44` }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              {[
+                { label: "Total payé", val: `${myRdv.prix} MAD`, c: "#10B981" },
+                { label: "Heure RDV", val: myRdv.slot, c: myRdv.coiffeur.couleur },
+                { label: "Commission app", val: `${myRdv.commission} MAD`, c: "#A855F7" },
+                { label: "Net coiffeur", val: `${myRdv.netCoiffeur} MAD`, c: "#10B981" },
+              ].map(x => (<div key={x.label} style={{ background: "#0A0A0F", borderRadius: 12, padding: 10 }}><div style={{ fontSize: 10, color: "#444", marginBottom: 3 }}>{x.label}</div><div style={{ fontWeight: 800, color: x.c, fontSize: 14 }}>{x.val}</div></div>))}
+            </div>
+          </div>
+
+          <button style={css.btn("#1A1A24", "#CCC")} onClick={() => setScreen("home")}>Retour à l'accueil</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════
+//  COIFFEUR APP
+// ══════════════════════════════════════════════════════════
+function CoiffeurApp({ coiffeur, onLogout, reservedSlots, transactions, arrivalStatus, setArrivalStatus }) {
+  const [showBanner, setShowBanner] = useState(false);
+  const [activeBannerKey, setActiveBannerKey] = useState(null);
+
+  // Watch for new arrivals for THIS coiffeur
+  const myPendingArrivals = Object.entries(arrivalStatus).filter(([, v]) => v.coiffeurId === coiffeur.id && v.status === "client_arrived");
+
+  useEffect(() => {
+    if (myPendingArrivals.length > 0 && !showBanner) {
+      setShowBanner(true);
+      setActiveBannerKey(myPendingArrivals[0][0]);
+    }
+  }, [myPendingArrivals.length]);
+
+  const confirmArrival = () => {
+    if (!activeBannerKey) return;
+    setArrivalStatus(p => ({ ...p, [activeBannerKey]: { ...p[activeBannerKey], status: "coiffeur_confirmed" } }));
+    setShowBanner(false);
+    setActiveBannerKey(null);
+  };
+
+  const myTx = transactions.filter(t => t.coiffeurId === coiffeur.id);
+  const totalNet = myTx.reduce((a, t) => a + t.net, 0);
+  const totalComm = myTx.reduce((a, t) => a + t.commission, 0);
+  const todayTx = myTx.filter(t => t.date === "Aujourd'hui");
+  const mySlots = generateSlots(coiffeur.horaires.debut, coiffeur.horaires.fin, reservedSlots[coiffeur.id] || []);
+
+  const pendingArrival = activeBannerKey ? arrivalStatus[activeBannerKey] : null;
+  const confirmedArrivals = Object.values(arrivalStatus).filter(v => v.coiffeurId === coiffeur.id && v.status === "coiffeur_confirmed");
+
+  return (
+    <div style={css.app}>
+      <style>{pulseStyle}</style>
+
+      {/* ARRIVAL BANNER */}
+      {showBanner && pendingArrival && (
+        <ArrivalBanner
+          arrival={pendingArrival}
+          coiffeur={coiffeur}
+          onConfirm={confirmArrival}
+          onDismiss={() => setShowBanner(false)}
+        />
+      )}
+
+      <div style={{ padding: "18px 20px 0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ fontWeight: 900, fontSize: 20 }}>✂ Barber<span style={{ color: coiffeur.couleur }}>Dial</span></div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          {/* Notification dot */}
+          <div style={{ position: "relative" }}>
+            <div style={{ fontSize: 13 }}>{coiffeur.avatar} <b style={{ color: "#CCC" }}>{coiffeur.name}</b></div>
+            {myPendingArrivals.length > 0 && (
+              <div style={{ position: "absolute", top: -4, right: -8, width: 10, height: 10, borderRadius: "50%", background: "#EF4444", animation: "pulse 1s infinite" }} />
+            )}
+          </div>
+          <button onClick={onLogout} style={{ background: "#1A1A24", border: "none", borderRadius: 10, padding: "5px 10px", color: "#666", cursor: "pointer", fontSize: 11 }}>↩</button>
+        </div>
+      </div>
+
+      <div style={{ padding: 20, paddingTop: showBanner ? 100 : 20 }}>
+        <p style={{ color: "#555", margin: "4px 0 20px", fontSize: 12 }}>📅 {today}</p>
+
+        {/* Pending arrivals alert */}
+        {myPendingArrivals.length > 0 && !showBanner && (
+          <div onClick={() => { setShowBanner(true); setActiveBannerKey(myPendingArrivals[0][0]); }}
+            style={{ background: "#F59E0B18", border: "2px solid #F59E0B", borderRadius: 18, padding: 16, marginBottom: 20, cursor: "pointer", display: "flex", gap: 12, alignItems: "center" }}>
+            <div style={{ position: "relative" }}>
+              <div style={{ fontSize: 32 }}>📍</div>
+              <div style={{ position: "absolute", top: -4, right: -4, width: 14, height: 14, borderRadius: "50%", background: "#EF4444", animation: "pulse 1s infinite" }} />
+            </div>
+            <div>
+              <div style={{ color: "#F59E0B", fontWeight: 900, fontSize: 15 }}>Client arrivé !</div>
+              <div style={{ color: "#888", fontSize: 13 }}>{myPendingArrivals[0][1].clientName} attend ta confirmation</div>
+            </div>
+            <div style={{ marginLeft: "auto", color: "#F59E0B", fontSize: 20 }}>→</div>
+          </div>
+        )}
+
+        {/* Confirmed arrivals */}
+        {confirmedArrivals.map(a => (
+          <div key={a.rdvId} style={{ background: "#10B98112", border: "1px solid #10B98144", borderRadius: 16, padding: 14, marginBottom: 16, display: "flex", gap: 12, alignItems: "center" }}>
+            <span style={{ fontSize: 28 }}>✅</span>
+            <div>
+              <div style={{ color: "#10B981", fontWeight: 700 }}>Arrivée confirmée</div>
+              <div style={{ color: "#888", fontSize: 13 }}><b style={{ color: "#CCC" }}>{a.clientName}</b> · {a.slot} · {a.service}</div>
+            </div>
+          </div>
+        ))}
+
+        {/* Stats */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 16 }}>
+          {[
+            { label: "RDV aujourd'hui", val: todayTx.length, icon: "📅", c: coiffeur.couleur },
+            { label: "Revenus nets", val: `${totalNet} MAD`, icon: "💰", c: "#10B981" },
+            { label: "Commission app", val: `${totalComm} MAD`, icon: "💼", c: "#A855F7" },
+            { label: "Créneaux libres", val: mySlots.filter(s => !s.reserved).length, icon: "🕐", c: "#C9A84C" },
+          ].map(s => (
+            <div key={s.label} style={{ ...css.card(), border: `1px solid ${s.c}33` }}>
+              <div style={{ fontSize: 20, marginBottom: 6 }}>{s.icon}</div>
+              <div style={{ fontWeight: 900, fontSize: 20, color: s.c }}>{s.val}</div>
+              <div style={{ color: "#444", fontSize: 11 }}>{s.label}</div>
+            </div>
+          ))}
+        </div>
+
+        <div style={{ background: "#A855F710", border: "1px solid #A855F730", borderRadius: 16, padding: 14, marginBottom: 20 }}>
+          <div style={{ fontSize: 11, color: "#A855F7", fontWeight: 700, marginBottom: 6 }}>💼 COMMISSION BARBERDIAL</div>
+          <div style={{ fontSize: 13, color: "#666" }}>Chaque paiement : <b style={{ color: "#A855F7" }}>20%</b> → BarberDial · Tu gardes <b style={{ color: "#10B981" }}>80%</b></div>
+        </div>
+
+        <div style={{ fontSize: 11, color: "#555", fontWeight: 700, letterSpacing: 1, marginBottom: 12 }}>MON AGENDA</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 6, marginBottom: 22 }}>
+          {mySlots.map(s => (
+            <div key={s.time} style={{ borderRadius: 10, padding: "9px 4px", textAlign: "center", fontSize: 12, fontWeight: 700, background: s.reserved ? `${coiffeur.couleur}18` : "#111118", color: s.reserved ? coiffeur.couleur : "#2A2A38", border: `1px solid ${s.reserved ? coiffeur.couleur + "33" : "#1A1A24"}` }}>
+              {s.time}<div style={{ fontSize: 9, marginTop: 2, color: s.reserved ? coiffeur.couleur + "88" : "#1E1E2E" }}>{s.reserved ? "RDV" : "libre"}</div>
+            </div>
+          ))}
+        </div>
+
+        <div style={{ fontSize: 11, color: "#555", fontWeight: 700, letterSpacing: 1, marginBottom: 12 }}>MES RENDEZ-VOUS</div>
+        {myTx.length === 0 ? <div style={{ color: "#333", textAlign: "center", padding: 20, fontSize: 14 }}>Pas encore de RDV</div>
+          : myTx.map(t => (
+            <div key={t.id} style={{ ...css.card(), marginBottom: 10, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                <div style={{ background: `${coiffeur.couleur}22`, borderRadius: 10, padding: "6px 10px", color: coiffeur.couleur, fontWeight: 800, fontSize: 13, minWidth: 48, textAlign: "center" }}>{t.heure}</div>
+                <div><div style={{ fontWeight: 700, fontSize: 14 }}>{t.client}</div><div style={{ color: "#444", fontSize: 12 }}>{t.service}</div></div>
+              </div>
+              <div style={{ textAlign: "right" }}><div style={{ color: "#10B981", fontWeight: 900 }}>{t.net} MAD</div><div style={{ color: "#A855F7", fontSize: 11 }}>−{t.commission} comm.</div></div>
+            </div>
+          ))}
+      </div>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════
+//  ADMIN APP
+// ══════════════════════════════════════════════════════════
+function AdminApp({ onLogout, transactions }) {
+  const totalComm = transactions.reduce((a, t) => a + t.commission, 0);
+  const totalVol = transactions.reduce((a, t) => a + t.montant, 0);
+  const todayTx = transactions.filter(t => t.date === "Aujourd'hui");
+  const todayComm = todayTx.reduce((a, t) => a + t.commission, 0);
+  return (
+    <div style={css.app}>
+      <style>{pulseStyle}</style>
+      <div style={{ padding: "18px 20px 0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ fontWeight: 900, fontSize: 20 }}>✂ Barber<span style={{ color: "#A855F7" }}>Dial</span></div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ fontSize: 12, color: "#A855F7", fontWeight: 700 }}>👑 PROPRIÉTAIRE</span>
+          <button onClick={onLogout} style={{ background: "#1A1A24", border: "none", borderRadius: 10, padding: "5px 10px", color: "#666", cursor: "pointer", fontSize: 11 }}>↩</button>
+        </div>
+      </div>
+      <div style={{ padding: 20 }}>
+        <p style={{ color: "#555", margin: "4px 0 20px", fontSize: 12 }}>📅 {today}</p>
+        <div style={{ background: "linear-gradient(135deg,#A855F7,#7C3AED)", borderRadius: 24, padding: 22, marginBottom: 20 }}>
+          <div style={{ fontSize: 12, color: "#DDD9", fontWeight: 700, marginBottom: 6 }}>💰 TOTAL COMMISSIONS</div>
+          <div style={{ fontSize: 42, fontWeight: 900, color: "#FFF" }}>{totalComm} MAD</div>
+          <div style={{ fontSize: 13, color: "#DDD", marginTop: 4 }}>sur {totalVol} MAD de volume · taux 20%</div>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 20 }}>
+          {[
+            { label: "Commissions aujourd'hui", val: `${todayComm} MAD`, icon: "💎", c: "#A855F7" },
+            { label: "RDV aujourd'hui", val: todayTx.length, icon: "📅", c: "#C9A84C" },
+            { label: "Volume aujourd'hui", val: `${todayTx.reduce((a, t) => a + t.montant, 0)} MAD`, icon: "📊", c: "#10B981" },
+            { label: "Coiffeurs actifs", val: COIFFEURS_DATA.length, icon: "✂️", c: "#3B82F6" },
+          ].map(s => (<div key={s.label} style={{ ...css.card(), border: `1px solid ${s.c}33` }}><div style={{ fontSize: 20, marginBottom: 6 }}>{s.icon}</div><div style={{ fontWeight: 900, fontSize: 20, color: s.c }}>{s.val}</div><div style={{ color: "#444", fontSize: 11 }}>{s.label}</div></div>))}
+        </div>
+        <div style={{ fontSize: 11, color: "#555", fontWeight: 700, letterSpacing: 1, marginBottom: 12 }}>PAR COIFFEUR</div>
+        {COIFFEURS_DATA.map(c => {
+          const cTx = transactions.filter(t => t.coiffeurId === c.id);
+          const cComm = cTx.reduce((a, t) => a + t.commission, 0);
+          const cVol = cTx.reduce((a, t) => a + t.montant, 0);
+          const pct = totalVol > 0 ? Math.round((cVol / totalVol) * 100) : 0;
+          return (
+            <div key={c.id} style={{ ...css.card(), marginBottom: 12, borderColor: `${c.couleur}33` }}>
+              <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 12 }}>
+                <div style={{ width: 44, height: 44, borderRadius: 14, background: `${c.couleur}22`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, border: `2px solid ${c.couleur}44` }}>{c.avatar}</div>
+                <div style={{ flex: 1 }}><div style={{ fontWeight: 800 }}>{c.name}</div><div style={{ color: "#555", fontSize: 12 }}>{cTx.length} RDV · {cVol} MAD</div></div>
+                <div style={{ textAlign: "right" }}><div style={{ color: "#A855F7", fontWeight: 900, fontSize: 18 }}>{cComm} MAD</div><div style={{ color: "#444", fontSize: 10 }}>commission</div></div>
+              </div>
+              <div style={{ background: "#0A0A0F", borderRadius: 8, height: 5, overflow: "hidden" }}><div style={{ background: c.couleur, height: "100%", width: `${pct}%`, borderRadius: 8 }} /></div>
+              <div style={{ fontSize: 10, color: "#444", marginTop: 4 }}>{pct}% du volume total</div>
+            </div>
+          );
+        })}
+        <div style={{ fontSize: 11, color: "#555", fontWeight: 700, letterSpacing: 1, margin: "20px 0 12px" }}>TOUTES LES TRANSACTIONS</div>
+        {transactions.map(t => {
+          const c = COIFFEURS_DATA.find(x => x.id === t.coiffeurId);
+          return (<div key={t.id} style={{ ...css.card(), marginBottom: 8, display: "flex", justifyContent: "space-between", alignItems: "center" }}><div><div style={{ fontWeight: 700, fontSize: 13 }}>{t.client} → {c?.name}</div><div style={{ color: "#444", fontSize: 11 }}>{t.service} · {t.heure} · {t.date}</div></div><div style={{ textAlign: "right" }}><div style={{ fontWeight: 700, fontSize: 14 }}>{t.montant} MAD</div><div style={{ color: "#A855F7", fontSize: 12, fontWeight: 700 }}>+{t.commission} ✓</div></div></div>);
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════
+//  ROOT
+// ══════════════════════════════════════════════════════════
+export default function App() {
+  const [portal, setPortal] = useState("landing");
+  const [loggedUser, setLoggedUser] = useState(null);
+  const [reservedSlots, setReservedSlots] = useState(INIT_RESERVED);
+  const [transactions, setTransactions] = useState(INIT_TRANSACTIONS);
+  const [arrivalStatus, setArrivalStatus] = useState({}); // shared state between client & coiffeur
+
+  const logout = () => { setPortal("landing"); setLoggedUser(null); };
+
+  if (portal === "landing") return <Landing onSelect={p => setPortal(p)} />;
+
+  if (portal === "client") {
+    if (!loggedUser) return <ClientLogin onLogin={name => setLoggedUser({ type: "client", name })} onBack={logout} />;
+    return <ClientApp clientName={loggedUser.name} onLogout={logout} reservedSlots={reservedSlots} setReservedSlots={setReservedSlots} setTransactions={setTransactions} arrivalStatus={arrivalStatus} setArrivalStatus={setArrivalStatus} />;
+  }
+
+  if (portal === "coiffeur") {
+    if (!loggedUser) return <CoiffeurLogin onLogin={c => setLoggedUser({ type: "coiffeur", ...c })} onBack={logout} />;
+    return <CoiffeurApp coiffeur={loggedUser} onLogout={logout} reservedSlots={reservedSlots} transactions={transactions} arrivalStatus={arrivalStatus} setArrivalStatus={setArrivalStatus} />;
+  }
+
+  if (portal === "admin") {
+    if (!loggedUser) return <AdminLogin onLogin={() => setLoggedUser({ type: "admin" })} onBack={logout} />;
+    return <AdminApp onLogout={logout} transactions={transactions} />;
+  }
+
+  return null;
+}
